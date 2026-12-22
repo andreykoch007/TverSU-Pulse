@@ -1,0 +1,6 @@
+{
+  "name": "ТвГУ Пульс",
+  "description": "Рабочее окно для заданий ЛМС ТвГУ и расписания с синхронизацией в реальном времени и уведомлениями о дедлайнах.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

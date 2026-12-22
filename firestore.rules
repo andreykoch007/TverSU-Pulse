@@ -1,0 +1,493 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Hardened global primitives
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidOptionalUrl(val) {
+      return val is string && val.size() <= 1024 && (
+        val.size() == 0 ||
+        val.matches('^https?://[^\\s<>"]+$')
+      );
+    }
+
+    function isValidNotifiedStages(stages) {
+      return stages is list &&
+        stages.size() <= 5 &&
+        stages.hasOnly(['7d', '24h', '3h', '1h', 'overdue']);
+    }
+
+    function isValidExternalLinkItem(item) {
+      return item is map &&
+        item.keys().hasAll(['label', 'url']) &&
+        item.keys().hasOnly(['label', 'url']) &&
+        item.label is string &&
+        item.label.size() <= 120 &&
+        isValidOptionalUrl(item.url);
+    }
+
+    function isValidExternalLinks(links) {
+      return links is list &&
+        links.size() <= 8 &&
+        (links.size() < 1 || isValidExternalLinkItem(links[0])) &&
+        (links.size() < 2 || isValidExternalLinkItem(links[1])) &&
+        (links.size() < 3 || isValidExternalLinkItem(links[2])) &&
+        (links.size() < 4 || isValidExternalLinkItem(links[3])) &&
+        (links.size() < 5 || isValidExternalLinkItem(links[4])) &&
+        (links.size() < 6 || isValidExternalLinkItem(links[5])) &&
+        (links.size() < 7 || isValidExternalLinkItem(links[6])) &&
+        (links.size() < 8 || isValidExternalLinkItem(links[7]));
+    }
+
+    function hasUserParent(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId)) &&
+        get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid;
+    }
+
+    // 3. Entity validation blueprints
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'email',
+          'displayName',
+          'groupName',
+          'lmsCalendarUrl',
+          'scheduleCalendarUrl',
+          'notifyMinutesBefore',
+          'notificationsEnabled',
+          'autoSyncMinutes',
+          'theme',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid',
+          'email',
+          'displayName',
+          'groupName',
+          'lmsCalendarUrl',
+          'scheduleCalendarUrl',
+          'notifyMinutesBefore',
+          'notificationsEnabled',
+          'autoSyncMinutes',
+          'theme',
+          'courseFilterEnabled',
+          'courseFilterText',
+          'autoArchiveEnabled',
+          'autoArchiveDays',
+          'morningSummaryEnabled',
+          'morningSummaryMinutes',
+          'deadline24hEnabled',
+          'quietHoursEnabled',
+          'quietHoursStart',
+          'quietHoursEnd',
+          'lmsBaseUrl',
+          'defaultMaterialsFolderLabel',
+          'lastMorningSummaryDate',
+          'createdAt',
+          'updatedAt',
+          'lastSyncedAt'
+        ]) &&
+        data.uid is string && data.uid == userId && data.uid == request.auth.uid && isValidId(data.uid) &&
+        data.email is string && data.email.size() <= 254 &&
+        data.displayName is string && data.displayName.size() <= 120 &&
+        data.groupName is string && data.groupName.size() <= 60 &&
+        isValidOptionalUrl(data.lmsCalendarUrl) &&
+        isValidOptionalUrl(data.scheduleCalendarUrl) &&
+        data.notifyMinutesBefore is number && data.notifyMinutesBefore >= 15 && data.notifyMinutesBefore <= 10080 &&
+        data.notificationsEnabled is bool &&
+        data.autoSyncMinutes is number && data.autoSyncMinutes >= 5 && data.autoSyncMinutes <= 120 &&
+        data.theme is string && data.theme in ['system', 'light', 'dark', 'new_year', 'custom'] &&
+        (!('courseFilterEnabled' in data) || data.courseFilterEnabled is bool) &&
+        (!('courseFilterText' in data) || (data.courseFilterText is string && data.courseFilterText.size() <= 120)) &&
+        (!('autoArchiveEnabled' in data) || data.autoArchiveEnabled is bool) &&
+        (!('autoArchiveDays' in data) || (data.autoArchiveDays is number && data.autoArchiveDays >= 1 && data.autoArchiveDays <= 90)) &&
+        (!('morningSummaryEnabled' in data) || data.morningSummaryEnabled is bool) &&
+        (!('morningSummaryMinutes' in data) || (data.morningSummaryMinutes is number && data.morningSummaryMinutes >= 5 && data.morningSummaryMinutes <= 180)) &&
+        (!('deadline24hEnabled' in data) || data.deadline24hEnabled is bool) &&
+        (!('quietHoursEnabled' in data) || data.quietHoursEnabled is bool) &&
+        (!('quietHoursStart' in data) || (data.quietHoursStart is string && data.quietHoursStart.size() <= 5)) &&
+        (!('quietHoursEnd' in data) || (data.quietHoursEnd is string && data.quietHoursEnd.size() <= 5)) &&
+        (!('lmsBaseUrl' in data) || isValidOptionalUrl(data.lmsBaseUrl)) &&
+        (!('defaultMaterialsFolderLabel' in data) || (data.defaultMaterialsFolderLabel is string && data.defaultMaterialsFolderLabel.size() <= 240)) &&
+        (!('lastMorningSummaryDate' in data) || (data.lastMorningSummaryDate is string && data.lastMorningSummaryDate.size() <= 20)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        (!('lastSyncedAt' in data) || data.lastSyncedAt is timestamp);
+    }
+
+    function isValidTaskItem(data, userId, taskId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerId',
+          'subject',
+          'title',
+          'dueAt',
+          'url',
+          'description',
+          'status',
+          'source',
+          'externalUid',
+          'notifiedStages',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'ownerId',
+          'subject',
+          'title',
+          'dueAt',
+          'url',
+          'description',
+          'status',
+          'source',
+          'externalUid',
+          'notifiedStages',
+          'completedAt',
+          'archived',
+          'courseId',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.id is string && data.id == taskId && isValidId(data.id) &&
+        data.ownerId is string && data.ownerId == userId && data.ownerId == request.auth.uid && isValidId(data.ownerId) &&
+        data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 160 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 300 &&
+        data.dueAt is string && data.dueAt.size() <= 40 &&
+        isValidOptionalUrl(data.url) &&
+        data.description is string && data.description.size() <= 5000 &&
+        data.status is string && data.status in ['pending', 'in_progress', 'done'] &&
+        data.source is string && data.source in ['lms_ics', 'canvas_api', 'moodle_api', 'manual'] &&
+        data.externalUid is string && data.externalUid.size() <= 256 &&
+        isValidNotifiedStages(data.notifiedStages) &&
+        (!('completedAt' in data) || (data.completedAt is string && data.completedAt.size() <= 40)) &&
+        (!('archived' in data) || data.archived is bool) &&
+        (!('courseId' in data) || (data.courseId is string && data.courseId.size() <= 64)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCalendarEvent(data, userId, eventId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerId',
+          'subject',
+          'title',
+          'startAt',
+          'endAt',
+          'location',
+          'teacher',
+          'eventType',
+          'url',
+          'source',
+          'externalUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'ownerId',
+          'subject',
+          'title',
+          'startAt',
+          'endAt',
+          'location',
+          'teacher',
+          'eventType',
+          'url',
+          'source',
+          'externalUid',
+          'folderHint',
+          'externalLinks',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.id is string && data.id == eventId && isValidId(data.id) &&
+        data.ownerId is string && data.ownerId == userId && data.ownerId == request.auth.uid && isValidId(data.ownerId) &&
+        data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 160 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 240 &&
+        data.startAt is string && data.startAt.size() >= 10 && data.startAt.size() <= 40 &&
+        data.endAt is string && data.endAt.size() >= 10 && data.endAt.size() <= 40 &&
+        data.location is string && data.location.size() <= 160 &&
+        data.teacher is string && data.teacher.size() <= 120 &&
+        data.eventType is string && data.eventType in ['lecture', 'practice', 'lab', 'exam', 'other'] &&
+        isValidOptionalUrl(data.url) &&
+        data.source is string && data.source in ['tversu_site', 'schedule_ics', 'lms_ics', 'manual'] &&
+        data.externalUid is string && data.externalUid.size() <= 256 &&
+        (!('folderHint' in data) || (data.folderHint is string && data.folderHint.size() <= 240)) &&
+        (!('externalLinks' in data) || isValidExternalLinks(data.externalLinks)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCourseItem(data, userId, courseId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerId',
+          'canvasId',
+          'name',
+          'cleanName',
+          'courseCode',
+          'syllabusSummary',
+          'url',
+          'matchesFilter',
+          'assignmentsCount',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'ownerId',
+          'canvasId',
+          'name',
+          'cleanName',
+          'courseCode',
+          'syllabusSummary',
+          'url',
+          'matchesFilter',
+          'assignmentsCount',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.id is string && data.id == courseId && isValidId(data.id) &&
+        data.ownerId is string && data.ownerId == userId && data.ownerId == request.auth.uid && isValidId(data.ownerId) &&
+        data.canvasId is string && data.canvasId.size() <= 40 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 240 &&
+        data.cleanName is string && data.cleanName.size() >= 1 && data.cleanName.size() <= 160 &&
+        data.courseCode is string && data.courseCode.size() <= 80 &&
+        data.syllabusSummary is string && data.syllabusSummary.size() <= 5000 &&
+        isValidOptionalUrl(data.url) &&
+        data.matchesFilter is bool &&
+        data.assignmentsCount is number && data.assignmentsCount >= 0 && data.assignmentsCount <= 500 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // 4. User private profile
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().email == request.auth.token.email &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName',
+            'groupName',
+            'lmsCalendarUrl',
+            'scheduleCalendarUrl',
+            'notifyMinutesBefore',
+            'notificationsEnabled',
+            'autoSyncMinutes',
+            'theme',
+            'courseFilterEnabled',
+            'courseFilterText',
+            'autoArchiveEnabled',
+            'autoArchiveDays',
+            'morningSummaryEnabled',
+            'morningSummaryMinutes',
+            'deadline24hEnabled',
+            'quietHoursEnabled',
+            'quietHoursStart',
+            'quietHoursEnd',
+            'lmsBaseUrl',
+            'defaultMaterialsFolderLabel',
+            'updatedAt'
+          ]) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['lastSyncedAt', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['theme', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['lastMorningSummaryDate', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'notificationsEnabled',
+            'notifyMinutesBefore',
+            'morningSummaryEnabled',
+            'morningSummaryMinutes',
+            'deadline24hEnabled',
+            'quietHoursEnabled',
+            'quietHoursStart',
+            'quietHoursEnd',
+            'updatedAt'
+          ])
+        );
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // 5. Tasks subcollection
+      match /tasks/{taskId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(taskId) &&
+          existing().ownerId == request.auth.uid && hasUserParent(userId);
+
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(taskId) &&
+          isValidTaskItem(incoming(), userId, taskId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          hasUserParent(userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(taskId) &&
+          isValidTaskItem(incoming(), userId, taskId) &&
+          incoming().id == existing().id &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          hasUserParent(userId) &&
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'completedAt', 'archived', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['archived', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['notifiedStages', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'subject',
+              'title',
+              'dueAt',
+              'url',
+              'description',
+              'status',
+              'source',
+              'externalUid',
+              'notifiedStages',
+              'completedAt',
+              'archived',
+              'courseId',
+              'updatedAt'
+            ])
+          );
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(taskId) &&
+          existing().ownerId == request.auth.uid && hasUserParent(userId);
+      }
+
+      // 6. Schedule events subcollection
+      match /events/{eventId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(eventId) &&
+          existing().ownerId == request.auth.uid && hasUserParent(userId);
+
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(eventId) &&
+          isValidCalendarEvent(incoming(), userId, eventId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          hasUserParent(userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(eventId) &&
+          isValidCalendarEvent(incoming(), userId, eventId) &&
+          incoming().id == existing().id &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          hasUserParent(userId) &&
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['folderHint', 'externalLinks', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'subject',
+              'title',
+              'startAt',
+              'endAt',
+              'location',
+              'teacher',
+              'eventType',
+              'url',
+              'source',
+              'externalUid',
+              'folderHint',
+              'externalLinks',
+              'updatedAt'
+            ])
+          );
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(eventId) &&
+          existing().ownerId == request.auth.uid && hasUserParent(userId);
+      }
+
+      // 7. Courses / syllabus subcollection
+      match /courses/{courseId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(courseId) &&
+          existing().ownerId == request.auth.uid && hasUserParent(userId);
+
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(courseId) &&
+          isValidCourseItem(incoming(), userId, courseId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          hasUserParent(userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(courseId) &&
+          isValidCourseItem(incoming(), userId, courseId) &&
+          incoming().id == existing().id &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          hasUserParent(userId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'canvasId',
+            'name',
+            'cleanName',
+            'courseCode',
+            'syllabusSummary',
+            'url',
+            'matchesFilter',
+            'assignmentsCount',
+            'updatedAt'
+          ]);
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(courseId) &&
+          existing().ownerId == request.auth.uid && hasUserParent(userId);
+      }
+    }
+  }
+}
