@@ -1,0 +1,35 @@
+name: Auto Draft Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Get latest commit message
+        id: commit_msg
+        run: |
+          MSG=$(git log -1 --pretty=%s)
+          echo "msg=$MSG" >> $GITHUB_OUTPUT
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: true # Создаст черновик, чтобы ты прикрепил APK и нажал Publish
+          name: "АПК Файл для скачивания TverSU Pulse"
+          body: |
+            Веб-приложение: https://ai.studio
+
+            **Версия:** `${{ github.ref_name }}`
+            **Изменения:** ${{ steps.commit_msg.outputs.msg }}
