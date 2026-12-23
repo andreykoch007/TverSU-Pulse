@@ -225,9 +225,9 @@ export const TasksView: React.FC<TasksViewProps> = ({
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 min-w-0 overflow-x-clip">
       {/* Compact 3-column metrics strip (no submitted count!) */}
-      <div className="grid grid-cols-3 rounded-2xl border app-surface divide-x app-border">
+      <div className="grid grid-cols-3 rounded-2xl border app-surface divide-x app-border min-w-0">
         <div className="p-4 sm:p-5">
           <p className="text-xs font-medium app-text-muted">Активных</p>
           <p className="mt-1 text-2xl font-bold font-mono tabular-nums">{metrics.active}</p>
@@ -258,7 +258,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
         <div className="p-4 border-b app-border space-y-3">
           {/* Row 1: View switcher + LMS Home Link + Add button */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-            <div className="inline-flex items-center gap-1 p-1 rounded-xl app-surface-muted overflow-x-auto max-w-full">
+            <div className="grid grid-cols-4 sm:inline-flex items-center gap-1 p-1 rounded-xl app-surface-muted w-full sm:w-auto">
               {(
                 [
                   { id: 'active', label: 'Активные' },
@@ -275,7 +275,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
                     setSubjectFilter('all');
                     if (tab.id !== 'active') setDueFilter('all');
                   }}
-                  className={`px-3 py-1.5 min-h-[34px] text-xs font-medium rounded-lg transition-all whitespace-nowrap shrink-0 ${
+                  className={`px-1.5 sm:px-3 py-1.5 min-h-[34px] text-[11px] sm:text-xs font-medium rounded-lg transition-all whitespace-nowrap truncate ${
                     statusView === tab.id
                       ? 'app-surface shadow-xs font-semibold'
                       : 'app-text-muted hover:text-[var(--app-text)]'
@@ -585,8 +585,8 @@ export const TasksView: React.FC<TasksViewProps> = ({
                     </button>
 
                     <div className="flex-1 min-w-0">
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs app-text-muted">
-                        <span className="font-medium text-[var(--app-text)] opacity-85 truncate max-w-[260px]">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs app-text-muted min-w-0">
+                        <span className="font-medium text-[var(--app-text)] opacity-85 truncate max-w-full sm:max-w-[260px]">
                           {task.subject}
                         </span>
                         {resolveTaskSubjectPins(pins, task.subject).slice(0, 2).map((p) => (
@@ -618,7 +618,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
                   </div>
 
                   <div
-                    className="flex items-center justify-between sm:justify-end gap-3 pl-9 sm:pl-0 shrink-0"
+                    className="flex flex-wrap items-center justify-between sm:justify-end gap-2 sm:gap-3 pl-9 sm:pl-0 shrink-0"
                     onClick={(e) => e.stopPropagation()}
                   >
                     <div className="sm:text-right">

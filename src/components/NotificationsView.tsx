@@ -102,8 +102,8 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
   );
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-      <div className="lg:col-span-5 rounded-2xl border app-surface p-5 sm:p-6 space-y-5">
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start min-w-0 overflow-x-clip">
+      <div className="lg:col-span-5 min-w-0 rounded-2xl border app-surface p-5 sm:p-6 space-y-5">
         <div>
           <h2 className="text-base font-semibold">Умные уведомления</h2>
           <p className="mt-1 text-xs app-text-muted">{permissionText}</p>
@@ -274,7 +274,7 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
         </p>
       </div>
 
-      <div className="lg:col-span-7 rounded-2xl border app-surface overflow-hidden">
+      <div className="lg:col-span-7 min-w-0 rounded-2xl border app-surface overflow-hidden">
         <div className="px-5 py-3.5 border-b app-border flex items-center justify-between">
           <h2 className="text-sm font-semibold">Ближайшие и просроченные дедлайны</h2>
           <span className="text-xs font-mono tabular-nums app-text-muted">{alerts.length}</span>
@@ -311,9 +311,9 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
                       {formatDateTimeRu(task.dueAt)}
                     </span>
                     <span aria-hidden="true" className="app-text-muted">·</span>
-                    <span className="app-text-muted truncate max-w-[200px]">{task.subject}</span>
+                    <span className="app-text-muted truncate max-w-full sm:max-w-[200px]">{task.subject}</span>
                   </div>
-                  <p className="mt-1 text-sm font-medium">{task.title}</p>
+                  <p className="mt-1 text-sm font-medium break-words">{task.title}</p>
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">

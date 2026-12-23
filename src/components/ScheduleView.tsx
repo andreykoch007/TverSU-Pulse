@@ -26,7 +26,13 @@ import {
   getEventTypeLabel,
   toLocalDateKey,
 } from '../lib/dateUtils';
-import { resolveDeadlinePin, resolveEventPin, type PinConfig } from '../lib/pinsStore';
+import {
+  eventMatchesPin,
+  resolveDeadlinePin,
+  resolveEventPin,
+  taskMatchesPin,
+  type PinConfig,
+} from '../lib/pinsStore';
 import type { CalendarEvent, EventType, TaskItem } from '../lib/types';
 
 interface ScheduleViewProps {
@@ -68,7 +74,10 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
     return d;
   });
   const [mode, setMode] = useState<ScheduleMode>('day');
-  const [slideDir, setSlideDir] = useState<'next' | 'prev' | 'none'>('none');
+  const [weekSlideDir, setWeekSlideDir] = useState<'next' | 'prev' | 'none'>('none');
+  const [monthSlideDir, setMonthSlideDir] = useState<'next' | 'prev' | 'none'>('none');
+  const [labelSlideDir, setLabelSlideDir] = useState<'next' | 'prev' | 'none'>('none');
+  const [activePinFilterId, setActivePinFilterId] = useState<string | null>(null);
   const [transitionSeq, setTransitionSeq] = useState(0);
   const [leavingWeek, setLeavingWeek] = useState<{
     key: string;
@@ -105,12 +114,22 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
   const monthLabel = formatMonthYearRu(selectedDate);
   const monthCells = useMemo(() => buildMonthGrid(selectedDate), [selectedDate]);
 
+  const legendItems = useMemo(
+    () => pins.filter((p) => p.display !== 'hidden'),
+    [pins],
+  );
+
+  const activePin = useMemo(
+    () => (activePinFilterId ? legendItems.find((p) => p.id === activePinFilterId) ?? null : null),
+    [activePinFilterId, legendItems],
+  );
+
   const activeTasks = useMemo(
     () => tasks.filter((t) => t.status !== 'done' && !t.archived),
     [tasks],
   );
 
-  const eventsByDay = useMemo(() => {
+  const rawEventsByDay = useMemo(() => {
     const map = new Map<string, CalendarEvent[]>();
     for (const ev of events) {
       const k = toLocalDateKey(ev.startAt);
@@ -128,9 +147,38 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
     return map;
   }, [events]);
 
+  const filteredEvents = useMemo(() => {
+    if (!activePin) return events;
+    return events.filter((ev) => eventMatchesPin(pins, ev.eventType as EventType, ev.subject, activePin));
+  }, [events, pins, activePin]);
+
+  const filteredActiveTasks = useMemo(() => {
+    if (!activePin) return activeTasks;
+    return activeTasks.filter((t) => taskMatchesPin(pins, t.subject, activePin));
+  }, [activeTasks, pins, activePin]);
+
+  const eventsByDay = useMemo(() => {
+    if (!activePin) return rawEventsByDay;
+    const map = new Map<string, CalendarEvent[]>();
+    for (const ev of filteredEvents) {
+      const k = toLocalDateKey(ev.startAt);
+      if (!k) continue;
+      const list = map.get(k) ?? [];
+      list.push(ev);
+      map.set(k, list);
+    }
+    for (const [k, list] of map.entries()) {
+      map.set(
+        k,
+        list.sort((a, b) => new Date(a.startAt).getTime() - new Date(b.startAt).getTime()),
+      );
+    }
+    return map;
+  }, [activePin, rawEventsByDay, filteredEvents]);
+
   const tasksByDay = useMemo(() => {
     const map = new Map<string, TaskItem[]>();
-    for (const t of activeTasks) {
+    for (const t of filteredActiveTasks) {
       if (!t.dueAt) continue;
       const k = toLocalDateKey(t.dueAt);
       if (!k) continue;
@@ -139,11 +187,18 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
       map.set(k, list);
     }
     return map;
-  }, [activeTasks]);
+  }, [filteredActiveTasks]);
 
-  // Live current class / break timer for today
+  const totalFilteredMatches = useMemo(
+    () =>
+      filteredEvents.length +
+      filteredActiveTasks.filter((t) => Boolean(t.dueAt)).length,
+    [filteredEvents, filteredActiveTasks],
+  );
+
+  // Live current class / break timer for today (always based on real full schedule)
   const liveClassState = useMemo(() => {
-    const todayList = eventsByDay.get(todayKey) ?? [];
+    const todayList = rawEventsByDay.get(todayKey) ?? [];
     if (todayList.length === 0) return null;
 
     for (let i = 0; i < todayList.length; i++) {
@@ -186,7 +241,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
       progress: 100,
       leftMin: 0,
     };
-  }, [eventsByDay, todayKey, nowMs]);
+  }, [rawEventsByDay, todayKey, nowMs]);
 
   const upcomingDeadlines = useMemo(() => {
     return activeTasks
@@ -209,24 +264,36 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
     const nextWeekKey = nextWeekDays[0] ? toLocalDateKey(nextWeekDays[0]) : toLocalDateKey(nextDate);
     const nextMonthKey = `${nextDate.getFullYear()}-${nextDate.getMonth()}`;
 
-    if ((mode === 'day' || mode === 'week') && nextWeekKey !== weekKey) {
+    const isWeekChange = (mode === 'day' || mode === 'week') && nextWeekKey !== weekKey;
+    const isMonthChange = nextMonthKey !== monthKey;
+
+    if (isWeekChange) {
       if (weekLeaveTimerRef.current) window.clearTimeout(weekLeaveTimerRef.current);
       setLeavingWeek({ key: weekKey, days: weekDays, selectedKey, dir });
+      setWeekSlideDir(dir);
       weekLeaveTimerRef.current = window.setTimeout(() => {
         setLeavingWeek(null);
-      }, 600);
+        setWeekSlideDir('none');
+      }, 610);
     }
 
-    if (mode === 'calendar' && nextMonthKey !== monthKey) {
+    if (mode === 'calendar' && isMonthChange) {
       if (monthLeaveTimerRef.current) window.clearTimeout(monthLeaveTimerRef.current);
       setLeavingMonth({ key: monthKey, cells: monthCells, selectedKey, dir });
+      setMonthSlideDir(dir);
       monthLeaveTimerRef.current = window.setTimeout(() => {
         setLeavingMonth(null);
-      }, 600);
+        setMonthSlideDir('none');
+      }, 610);
     }
 
-    setSlideDir(dir);
-    setTransitionSeq((n) => n + 1);
+    if (isMonthChange) {
+      setLabelSlideDir(dir);
+    }
+
+    if (isWeekChange || (mode === 'calendar' && isMonthChange) || isMonthChange) {
+      setTransitionSeq((n) => n + 1);
+    }
     setSelectedDate(nextDate);
   };
 
@@ -255,17 +322,24 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
     triggerTransition(d);
   };
 
-  const slideAnimClass =
-    slideDir === 'next'
+  const weekAnimClass =
+    weekSlideDir === 'next'
       ? 'anim-week-next'
-      : slideDir === 'prev'
+      : weekSlideDir === 'prev'
+        ? 'anim-week-prev'
+        : '';
+
+  const monthAnimClass =
+    monthSlideDir === 'next'
+      ? 'anim-week-next'
+      : monthSlideDir === 'prev'
         ? 'anim-week-prev'
         : '';
 
   const labelAnimClass =
-    slideDir === 'next'
+    labelSlideDir === 'next'
       ? 'anim-period-next'
-      : slideDir === 'prev'
+      : labelSlideDir === 'prev'
         ? 'anim-period-prev'
         : '';
 
@@ -273,11 +347,6 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
 
   const dayEvents = eventsByDay.get(selectedKey) ?? [];
   const dayTasks = tasksByDay.get(selectedKey) ?? [];
-
-  const legendItems = useMemo(
-    () => pins.filter((p) => p.display !== 'hidden'),
-    [pins],
-  );
 
   const getEventDotColorsForDay = (key: string): string[] => {
     const dots: string[] = [];
@@ -599,7 +668,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
             </span>
           </div>
 
-          <div className="flex items-center gap-1 p-1 rounded-xl app-surface-muted overflow-x-auto">
+          <div className="grid grid-cols-4 sm:flex items-center gap-1 p-1 rounded-xl app-surface-muted w-full sm:w-auto">
             {(
               [
                 { id: 'day', label: 'День' },
@@ -612,7 +681,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
                 key={item.id}
                 type="button"
                 onClick={() => setMode(item.id)}
-                className={`px-3 py-1.5 min-h-[36px] text-xs font-medium rounded-lg transition-all whitespace-nowrap shrink-0 ${
+                className={`px-2 sm:px-3 py-1.5 min-h-[36px] text-[11px] sm:text-xs font-medium rounded-lg transition-all whitespace-nowrap truncate ${
                   mode === item.id
                     ? 'app-surface shadow-xs font-semibold'
                     : 'app-text-muted hover:text-[var(--app-text)]'
@@ -678,7 +747,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
                 })}
               </div>
             )}
-            <div key={weekKey} className={`grid grid-cols-7 gap-1.5 sm:gap-2 ${slideAnimClass}`}>
+            <div key={weekKey} className={`grid grid-cols-7 gap-1.5 sm:gap-2 ${weekAnimClass}`}>
               {weekDays.map((day) => {
                 const key = toLocalDateKey(day);
                 const isSelected = key === selectedKey;
@@ -727,19 +796,58 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
           </div>
         )}
 
-        {/* Legend */}
+        {/* Interactive Pin Filter Bar (Legend) */}
         <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t app-border text-[11px] app-text-muted">
-          <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1">
-            {legendItems.map((item) => (
-              <span key={item.id} className="inline-flex items-center gap-1.5">
-                {item.display !== 'badge' && (
-                  <span className="w-2 h-2 rounded-full" style={{ backgroundColor: item.color }} />
-                )}
-                <span style={item.display === 'badge' ? { color: item.color, fontWeight: 500 } : undefined}>
-                  {item.label}
-                </span>
-              </span>
-            ))}
+          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Фильтр по пинам">
+            {legendItems.map((item) => {
+              const isActive = activePin?.id === item.id;
+              const isDimmed = Boolean(activePin) && !isActive;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-pressed={isActive}
+                  onClick={() =>
+                    setActivePinFilterId((prev) => (prev === item.id ? null : item.id))
+                  }
+                  title={
+                    isActive
+                      ? `Сбросить фильтр «${item.label}»`
+                      : `Показать только «${item.label}»`
+                  }
+                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 border transition-all active:scale-95 ${
+                    isActive
+                      ? 'font-semibold shadow-xs'
+                      : 'border-transparent hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
+                  } ${isDimmed ? 'opacity-50 hover:opacity-85' : ''}`}
+                  style={
+                    isActive
+                      ? {
+                          borderColor: item.color,
+                          color: item.color,
+                          backgroundColor: `${item.color}18`,
+                        }
+                      : undefined
+                  }
+                >
+                  {item.display !== 'badge' && (
+                    <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: item.color }} />
+                  )}
+                  <span style={!isActive && item.display === 'badge' ? { color: item.color, fontWeight: 500 } : undefined}>
+                    {item.label}
+                  </span>
+                </button>
+              );
+            })}
+            {activePin && (
+              <button
+                type="button"
+                onClick={() => setActivePinFilterId(null)}
+                className="ml-1 inline-flex items-center gap-1 font-medium app-accent-text hover:underline whitespace-nowrap"
+              >
+                Все ({totalFilteredMatches}) · Сбросить
+              </button>
+            )}
           </div>
           <button
             type="button"
@@ -787,15 +895,39 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
             </span>
           </div>
 
-          {dayEvents.length === 0 ? (
-            <p key={`empty-${selectedKey}`} className={`p-6 text-sm app-text-muted ${staggerClass(0)}`}>
-              На этот день занятий нет.
-            </p>
-          ) : (
-            <ul key={`list-${selectedKey}`} className="divide-y app-border" role="list">
+          {dayEvents.length === 0 && !(activePin && dayTasks.length > 0) ? (
+            <div key={`empty-${selectedKey}-${activePin?.id ?? 'all'}`} className={`p-6 text-sm app-text-muted space-y-2 ${staggerClass(0)}`}>
+              <p>
+                {activePin
+                  ? `В этот день нет записей с пином «${activePin.label}».`
+                  : 'На этот день занятий нет.'}
+              </p>
+              {activePin && (
+                <div className="flex flex-wrap items-center gap-3 text-xs">
+                  {totalFilteredMatches > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setMode('list')}
+                      className="font-medium app-accent-text hover:underline"
+                    >
+                      Показать все ({totalFilteredMatches}) в списке
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setActivePinFilterId(null)}
+                    className="font-medium app-text-muted hover:text-[var(--app-text)] hover:underline"
+                  >
+                    Сбросить фильтр
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : dayEvents.length > 0 ? (
+            <ul key={`list-${selectedKey}-${activePin?.id ?? 'all'}`} className="divide-y app-border" role="list">
               {dayEvents.map((ev, idx) => renderEventRow(ev, idx))}
             </ul>
-          )}
+          ) : null}
 
           {dayTasks.length > 0 && (
             <div key={`tasks-${selectedKey}`} className="border-t app-border app-surface-muted px-5 py-4 space-y-2">
@@ -889,13 +1021,49 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
               (eventsByDay.get(toLocalDateKey(day))?.length ?? 0) === 0 &&
               (tasksByDay.get(toLocalDateKey(day))?.length ?? 0) === 0,
           ) && (
-            <div className={`rounded-2xl border app-surface p-8 text-center text-sm app-text-muted ${staggerClass(0)}`}>
-              На выбранной неделе нет запланированных пар и дедлайнов.
+            <div className={`rounded-2xl border app-surface p-8 text-center text-sm app-text-muted space-y-2 ${staggerClass(0)}`}>
+              <p>
+                {activePin
+                  ? `На выбранной неделе нет записей с пином «${activePin.label}».`
+                  : 'На выбранной неделе нет запланированных пар и дедлайнов.'}
+              </p>
+              {activePin && (
+                <div className="flex flex-wrap items-center justify-center gap-3 text-xs">
+                  {totalFilteredMatches > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setMode('list')}
+                      className="font-medium app-accent-text hover:underline"
+                    >
+                      Показать все ({totalFilteredMatches}) в списке
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setActivePinFilterId(null)}
+                    className="font-medium app-text-muted hover:text-[var(--app-text)] hover:underline"
+                  >
+                    Сбросить фильтр
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>
       ) : mode === 'list' ? (
         <div className="space-y-4 anim-fade-slide">
+          {allGroupedDays.length === 0 && activePin && (
+            <div className="rounded-2xl border app-surface p-8 text-center text-sm app-text-muted space-y-2">
+              <p>Записей с пином «{activePin.label}» пока не найдено.</p>
+              <button
+                type="button"
+                onClick={() => setActivePinFilterId(null)}
+                className="text-xs font-medium app-accent-text hover:underline"
+              >
+                Сбросить фильтр
+              </button>
+            </div>
+          )}
           {allGroupedDays.map((key) => {
             const [y, m, d] = key.split('-').map(Number);
             const dateObj = new Date(y, m - 1, d);
@@ -1021,7 +1189,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
                 </div>
               )}
 
-              <div key={monthKey} className={`grid grid-cols-7 gap-1 sm:gap-1.5 ${slideAnimClass}`}>
+              <div key={monthKey} className={`grid grid-cols-7 gap-1 sm:gap-1.5 ${monthAnimClass}`}>
                 {monthCells.map(({ date, inCurrentMonth }) => {
                   const key = toLocalDateKey(date);
                   const isSelected = key === selectedKey;

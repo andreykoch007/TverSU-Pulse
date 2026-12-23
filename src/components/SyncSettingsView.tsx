@@ -1,14 +1,18 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
+  ChevronDown,
   ExternalLink,
+  Folder,
   FolderOpen,
   LogOut,
   Palette,
+  Pencil,
   PictureInPicture2,
+  Plus,
   RefreshCw,
-  RotateCcw,
   Smartphone,
+  Trash2,
   Upload,
 } from 'lucide-react';
 import { formatRelativeSyncTime } from '../lib/dateUtils';
@@ -17,10 +21,16 @@ import {
   CUSTOM_CSS_TEMPLATE,
   SCHEME_OPTIONS,
   SKIN_OPTIONS,
-  clearCustomCss,
-  getStoredCustomCss,
-  saveCustomCss,
+  applyThemeToDocument,
+  deleteSavedCustomTheme,
+  extractThemePalette,
+  getActiveCustomThemeId,
+  loadSavedCustomThemes,
+  saveNewCustomTheme,
+  setActiveCustomThemeId,
+  updateSavedCustomTheme,
   type BaseScheme,
+  type SavedCustomTheme,
 } from '../lib/themeEngine';
 import {
   DEFAULT_COURSE_FILTER,
@@ -33,6 +43,7 @@ import type { PinConfig } from '../lib/pinsStore';
 import { CustomSelect, type CustomSelectOption } from './CustomSelect';
 import { PinsManagerSection } from './PinsManagerSection';
 import { PWAInstallButton } from './PWAInstallButton';
+import { ThemeAutoIcon } from './ThemeAutoIcon';
 
 interface TversuGroup {
   groupName: string;
@@ -146,11 +157,19 @@ export const SyncSettingsView: React.FC<SyncSettingsViewProps> = ({
   const [defaultFolderLabel, setDefaultFolderLabel] = useState(profile?.defaultMaterialsFolderLabel ?? '');
   const [savingPrefs, setSavingPrefs] = useState(false);
 
-  // Custom CSS theme state
-  const storedCssInit = useMemo(() => getStoredCustomCss(), []);
-  const [customCss, setCustomCss] = useState(storedCssInit.css);
-  const [customCssName, setCustomCssName] = useState(storedCssInit.name);
+  // Saved custom CSS themes folder state
+  const [savedThemes, setSavedThemes] = useState<SavedCustomTheme[]>(() => loadSavedCustomThemes());
+  const [activeCustomId, setActiveCustomId] = useState<string | null>(() => getActiveCustomThemeId());
+  const [themesFolderOpen, setThemesFolderOpen] = useState<boolean>(
+    () => loadSavedCustomThemes().length > 0 || theme === 'custom',
+  );
+  const [themeEditorOpen, setThemeEditorOpen] = useState<boolean>(false);
+  const [editingThemeId, setEditingThemeId] = useState<string | null>(null);
+  const [draftThemeName, setDraftThemeName] = useState('');
+  const [draftThemeCss, setDraftThemeCss] = useState('');
+  const [confirmDeleteThemeId, setConfirmDeleteThemeId] = useState<string | null>(null);
   const cssFileRef = useRef<HTMLInputElement>(null);
+  const draftPalette = useMemo(() => extractThemePalette(draftThemeCss), [draftThemeCss]);
 
   // Official TverSU timetable groups loaded from /api/tversu/groups
   const [tversuGroups, setTversuGroups] = useState<TversuGroup[]>([]);
@@ -306,6 +325,32 @@ export const SyncSettingsView: React.FC<SyncSettingsViewProps> = ({
     }
   };
 
+  const handleActivateSavedTheme = async (item: SavedCustomTheme) => {
+    setActiveCustomThemeId(item.id);
+    setActiveCustomId(item.id);
+    applyThemeToDocument('custom', baseScheme);
+    if (theme !== 'custom') {
+      await onChangeTheme('custom');
+    }
+    onCustomCssChanged(`Тема «${item.name}» включена.`);
+  };
+
+  const handleOpenNewThemeEditor = () => {
+    setThemesFolderOpen(true);
+    setEditingThemeId(null);
+    setDraftThemeName('');
+    setDraftThemeCss('');
+    setThemeEditorOpen(true);
+  };
+
+  const handleOpenEditThemeEditor = (item: SavedCustomTheme) => {
+    setThemesFolderOpen(true);
+    setEditingThemeId(item.id);
+    setDraftThemeName(item.name);
+    setDraftThemeCss(item.css);
+    setThemeEditorOpen(true);
+  };
+
   const handleCssFileUpload = async (file: File | undefined) => {
     if (!file) return;
     if (file.size > 128 * 1024) {
@@ -313,26 +358,77 @@ export const SyncSettingsView: React.FC<SyncSettingsViewProps> = ({
       return;
     }
     const text = await file.text();
-    const safe = saveCustomCss(text, file.name);
-    setCustomCss(safe);
-    setCustomCssName(file.name);
-    await onChangeTheme('custom');
-    onCustomCssChanged(`Тема «${file.name}» применена.`);
+    const cleanName = file.name.replace(/\.css$/i, '').trim() || 'Новая тема';
+    const { theme: created, list } = saveNewCustomTheme(cleanName, text);
+    setSavedThemes(list);
+    setActiveCustomId(created.id);
+    setThemesFolderOpen(true);
+    setThemeEditorOpen(false);
+    setEditingThemeId(null);
+    applyThemeToDocument('custom', baseScheme);
+    if (theme !== 'custom') {
+      await onChangeTheme('custom');
+    }
+    onCustomCssChanged(`Тема «${created.name}» сохранена в папку и применена.`);
   };
 
-  const handleSaveCustomCss = async () => {
-    const safe = saveCustomCss(customCss, customCssName || 'custom-theme.css');
-    setCustomCss(safe);
-    await onChangeTheme('custom');
-    onCustomCssChanged('Своя CSS-тема сохранена и применена.');
+  const handleSaveThemeAsNew = async () => {
+    if (!draftThemeCss.trim()) return;
+    const name = draftThemeName.trim() || `Моя тема ${savedThemes.length + 1}`;
+    const { theme: created, list } = saveNewCustomTheme(name, draftThemeCss);
+    setSavedThemes(list);
+    setActiveCustomId(created.id);
+    setThemesFolderOpen(true);
+    setThemeEditorOpen(false);
+    setEditingThemeId(null);
+    setDraftThemeName('');
+    setDraftThemeCss('');
+    applyThemeToDocument('custom', baseScheme);
+    if (theme !== 'custom') {
+      await onChangeTheme('custom');
+    }
+    onCustomCssChanged(`Тема «${created.name}» добавлена в папку и применена.`);
   };
 
-  const handleResetCustomCss = async () => {
-    clearCustomCss();
-    setCustomCss('');
-    setCustomCssName('');
-    await onChangeTheme('system');
-    onCustomCssChanged('Своя тема сброшена, включена системная.');
+  const handleUpdateExistingTheme = async () => {
+    if (!editingThemeId || !draftThemeCss.trim()) return;
+    const name = draftThemeName.trim() || 'Моя тема';
+    const { theme: updated, list } = updateSavedCustomTheme(editingThemeId, name, draftThemeCss);
+    setSavedThemes(list);
+    if (updated) {
+      setActiveCustomThemeId(updated.id);
+      setActiveCustomId(updated.id);
+      applyThemeToDocument('custom', baseScheme);
+      if (theme !== 'custom') {
+        await onChangeTheme('custom');
+      }
+      onCustomCssChanged(`Тема «${updated.name}» обновлена.`);
+    }
+    setThemeEditorOpen(false);
+    setEditingThemeId(null);
+    setDraftThemeName('');
+    setDraftThemeCss('');
+  };
+
+  const handleDeleteSavedTheme = async (id: string) => {
+    const wasActive = theme === 'custom' && activeCustomId === id;
+    const nextList = deleteSavedCustomTheme(id);
+    setSavedThemes(nextList);
+    setConfirmDeleteThemeId(null);
+    if (editingThemeId === id) {
+      setThemeEditorOpen(false);
+      setEditingThemeId(null);
+    }
+    const nextActiveId = getActiveCustomThemeId();
+    setActiveCustomId(nextActiveId);
+    if (wasActive) {
+      if (nextList.length > 0 && nextActiveId) {
+        applyThemeToDocument('custom', baseScheme);
+      } else {
+        await onChangeTheme(baseScheme);
+      }
+    }
+    onCustomCssChanged('Тема удалена из папки.');
   };
 
   const safeLmsLink = sanitizeHttpUrl(profile?.lmsBaseUrl || canvasBaseUrl) || DEFAULT_LMS_BASE_URL;
@@ -442,75 +538,243 @@ export const SyncSettingsView: React.FC<SyncSettingsViewProps> = ({
           </div>
         </div>
 
-        {/* Custom CSS loader / editor */}
+        {/* Custom CSS Themes Folder */}
         <div className="mt-4 pt-4 border-t app-border space-y-3">
+          <input
+            ref={cssFileRef}
+            type="file"
+            accept=".css,text/css"
+            className="hidden"
+            onChange={(e) => {
+              void handleCssFileUpload(e.target.files?.[0]);
+              e.target.value = '';
+            }}
+          />
+
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-semibold">
-              Своя CSS-тема {customCssName ? `(${customCssName})` : ''}
-            </span>
-            <div className="flex flex-wrap items-center gap-2">
-              <input
-                ref={cssFileRef}
-                type="file"
-                accept=".css,text/css"
-                className="hidden"
-                onChange={(e) => {
-                  void handleCssFileUpload(e.target.files?.[0]);
-                  e.target.value = '';
-                }}
+            <button
+              type="button"
+              onClick={() => setThemesFolderOpen((v) => !v)}
+              className="inline-flex items-center gap-2 text-sm font-semibold hover:opacity-85 transition-opacity"
+            >
+              {themesFolderOpen ? (
+                <FolderOpen className="w-4 h-4 app-accent-text shrink-0" />
+              ) : (
+                <Folder className="w-4 h-4 app-accent-text shrink-0" />
+              )}
+              <span>Мои темы</span>
+              <span className="text-xs font-mono tabular-nums app-text-muted">
+                ({savedThemes.length})
+              </span>
+              <ChevronDown
+                className={`w-4 h-4 app-text-muted transition-transform duration-200 ${
+                  themesFolderOpen ? 'rotate-180' : ''
+                }`}
               />
+            </button>
+
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => cssFileRef.current?.click()}
-                className="inline-flex items-center gap-1.5 rounded-lg border app-border px-3 py-1.5 text-xs font-medium hover:bg-black/5 dark:hover:bg-white/10"
+                className="inline-flex items-center gap-1.5 rounded-lg border app-border px-2.5 py-1.5 text-xs font-medium hover:bg-black/5 dark:hover:bg-white/10"
               >
                 <Upload className="w-3.5 h-3.5" />
                 <span>Загрузить .css</span>
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setCustomCss(CUSTOM_CSS_TEMPLATE);
-                  setCustomCssName('my-theme.css');
-                }}
-                className="inline-flex items-center gap-1.5 rounded-lg border app-border px-3 py-1.5 text-xs font-medium hover:bg-black/5 dark:hover:bg-white/10"
+                onClick={handleOpenNewThemeEditor}
+                className="inline-flex items-center gap-1.5 rounded-lg app-btn-primary px-2.5 py-1.5 text-xs font-medium"
               >
-                <span>Вставить шаблон</span>
+                <Plus className="w-3.5 h-3.5" />
+                <span>Новая тема</span>
               </button>
-              {customCss && (
-                <button
-                  type="button"
-                  onClick={() => void handleResetCustomCss()}
-                  className="inline-flex items-center gap-1.5 rounded-lg border app-border px-3 py-1.5 text-xs font-medium app-text-muted hover:bg-black/5 dark:hover:bg-white/10"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Сбросить</span>
-                </button>
-              )}
             </div>
           </div>
 
-          <textarea
-            value={customCss}
-            onChange={(e) => setCustomCss(e.target.value)}
-            rows={5}
-            spellCheck={false}
-            placeholder={':root {\n  --app-accent: #2b3e98;\n  --app-bg: #f4f6fb;\n}'}
-            className="w-full rounded-xl border app-border app-surface-muted px-3.5 py-2.5 font-mono text-xs focus:outline-none focus:ring-2 focus:ring-[var(--app-accent)]"
-          />
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-[11px] app-text-muted">
-              Внешние @import и url(...) автоматически отключаются для безопасности.
-            </p>
-            <button
-              type="button"
-              disabled={!customCss.trim()}
-              onClick={() => void handleSaveCustomCss()}
-              className="rounded-xl app-btn-primary disabled:opacity-50 px-4 py-2 text-xs font-medium"
-            >
-              Применить CSS-тему
-            </button>
-          </div>
+          {themesFolderOpen && (
+            <div className="space-y-3 anim-fade-slide">
+              {savedThemes.length === 0 ? (
+                <div className="rounded-xl border border-dashed app-border p-4 text-center text-xs app-text-muted">
+                  В папке пока нет сохранённых тем. Нажмите «Новая тема» или загрузите .css файл — иконка создастся автоматически из цветов темы.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {savedThemes.map((item) => {
+                    const isActive = theme === 'custom' && activeCustomId === item.id;
+                    const confirming = confirmDeleteThemeId === item.id;
+                    return (
+                      <div
+                        key={item.id}
+                        className={`rounded-xl border p-3 transition-all flex items-center gap-3 ${
+                          isActive
+                            ? 'border-[var(--app-accent)] app-accent-soft ring-1 ring-[var(--app-accent)]'
+                            : 'app-border hover:bg-black/[0.03] dark:hover:bg-white/[0.04]'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => void handleActivateSavedTheme(item)}
+                          className="flex items-center gap-3 min-w-0 flex-1 text-left"
+                        >
+                          <ThemeAutoIcon palette={item.palette} name={item.name} size="md" />
+                          <div className="min-w-0 flex-1">
+                            <p className={`text-sm font-semibold truncate ${isActive ? 'app-accent-text' : ''}`}>
+                              {item.name}
+                            </p>
+                            <p className="text-[11px] app-text-muted truncate flex items-center gap-1.5 mt-0.5">
+                              <span
+                                className="inline-block w-2 h-2 rounded-full shrink-0"
+                                style={{ backgroundColor: item.palette.accent }}
+                              />
+                              <span>{isActive ? 'Активна' : 'Нажмите, чтобы включить'}</span>
+                            </p>
+                          </div>
+                        </button>
+
+                        {confirming ? (
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteSavedTheme(item.id)}
+                              className="rounded-lg bg-rose-600 text-white px-2 py-1 text-[11px] font-medium"
+                            >
+                              Да
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteThemeId(null)}
+                              className="rounded-lg border app-border px-2 py-1 text-[11px] font-medium"
+                            >
+                              Нет
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="flex items-center gap-0.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEditThemeEditor(item)}
+                              aria-label={`Изменить тему ${item.name}`}
+                              className="p-1.5 rounded-lg app-text-muted hover:text-[var(--app-text)] hover:bg-black/5 dark:hover:bg-white/10"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteThemeId(item.id)}
+                              aria-label={`Удалить тему ${item.name}`}
+                              className="p-1.5 rounded-lg app-text-muted hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Create / Edit Custom Theme Panel */}
+              {themeEditorOpen && (
+                <div className="rounded-xl border app-border app-surface-muted p-4 space-y-3 anim-fade-slide">
+                  <div className="flex items-center gap-3">
+                    <ThemeAutoIcon
+                      palette={draftPalette}
+                      name={draftThemeName || 'Новая'}
+                      size="lg"
+                    />
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <p className="text-xs font-semibold">
+                        {editingThemeId ? 'Редактирование темы' : 'Новая тема в папку'}
+                      </p>
+                      <input
+                        type="text"
+                        maxLength={48}
+                        value={draftThemeName}
+                        onChange={(e) => setDraftThemeName(e.target.value)}
+                        placeholder="Название темы (например: Ночной океан)"
+                        className="w-full rounded-lg border app-border app-surface px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--app-accent)]"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] app-text-muted">
+                      Иконка создаётся автоматически из цветов <span className="font-mono">--app-bg</span> и <span className="font-mono">--app-accent</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDraftThemeCss(CUSTOM_CSS_TEMPLATE);
+                        if (!draftThemeName.trim()) setDraftThemeName('Моя палитра');
+                      }}
+                      className="rounded-lg border app-border app-surface px-2.5 py-1 text-[11px] font-medium hover:bg-black/5 dark:hover:bg-white/10"
+                    >
+                      Вставить шаблон
+                    </button>
+                  </div>
+
+                  <textarea
+                    value={draftThemeCss}
+                    onChange={(e) => setDraftThemeCss(e.target.value)}
+                    rows={5}
+                    spellCheck={false}
+                    placeholder={':root {\n  --app-accent: #2b3e98;\n  --app-bg: #f4f6fb;\n}'}
+                    className="w-full rounded-xl border app-border app-surface px-3.5 py-2.5 font-mono text-xs focus:outline-none focus:ring-2 focus:ring-[var(--app-accent)]"
+                  />
+
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-[11px] app-text-muted">
+                      Внешние @import и url(...) автоматически отключаются.
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setThemeEditorOpen(false);
+                          setEditingThemeId(null);
+                        }}
+                        className="rounded-xl border app-border app-surface px-3 py-1.5 text-xs font-medium hover:bg-black/5 dark:hover:bg-white/10"
+                      >
+                        Отмена
+                      </button>
+                      {editingThemeId ? (
+                        <>
+                          <button
+                            type="button"
+                            disabled={!draftThemeCss.trim()}
+                            onClick={() => void handleSaveThemeAsNew()}
+                            className="rounded-xl border app-border app-surface disabled:opacity-50 px-3 py-1.5 text-xs font-medium hover:bg-black/5 dark:hover:bg-white/10"
+                          >
+                            Сохранить как новую
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!draftThemeCss.trim()}
+                            onClick={() => void handleUpdateExistingTheme()}
+                            className="rounded-xl app-btn-primary disabled:opacity-50 px-3.5 py-1.5 text-xs font-medium"
+                          >
+                            Сохранить изменения
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={!draftThemeCss.trim()}
+                          onClick={() => void handleSaveThemeAsNew()}
+                          className="rounded-xl app-btn-primary disabled:opacity-50 px-4 py-1.5 text-xs font-medium"
+                        >
+                          Сохранить в папку
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </section>
 

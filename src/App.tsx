@@ -102,15 +102,15 @@ function getInitialTabFromUrl(): TabId {
 
 function isInteractiveSwipeIgnoreTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
-  if (target.closest('input, textarea, select, button, a, [data-no-swipe="true"]')) {
+  if (target.closest('input, textarea, select, [role="slider"], [data-no-swipe="true"]')) {
     return true;
   }
   let el: HTMLElement | null = target;
-  while (el) {
+  while (el && el.tagName !== 'MAIN') {
     const style = window.getComputedStyle(el);
     if (
       (style.overflowX === 'auto' || style.overflowX === 'scroll') &&
-      el.scrollWidth > el.clientWidth + 4
+      el.scrollWidth > el.clientWidth + 6
     ) {
       return true;
     }
@@ -881,7 +881,7 @@ export default function App() {
     const touch = e.changedTouches[0];
     const dx = touch.clientX - start.x;
     const dy = touch.clientY - start.y;
-    if (Math.abs(dx) < 68 || Math.abs(dy) > Math.abs(dx) * 0.65) return;
+    if (Math.abs(dx) < 56 || Math.abs(dy) > Math.abs(dx) * 0.65) return;
 
     const currentIdx = TAB_ORDER.indexOf(tab);
     if (dx < 0 && currentIdx < TAB_ORDER.length - 1) {
@@ -934,7 +934,7 @@ export default function App() {
     tabDir === 'next' ? 'anim-tab-next' : tabDir === 'prev' ? 'anim-tab-prev' : 'anim-fade-slide';
 
   return (
-    <div className="min-h-screen bg-[var(--app-bg)] text-[var(--app-text)] flex transition-colors duration-200">
+    <div className="min-h-screen overflow-x-clip bg-[var(--app-bg)] text-[var(--app-text)] flex transition-colors duration-200">
       <SnowOverlay active={theme === 'new_year'} />
 
       <SplashScreen
@@ -1061,7 +1061,7 @@ export default function App() {
         <main
           onTouchStart={handleTouchStart}
           onTouchEnd={handleTouchEnd}
-          className="flex-1 w-full max-w-[1320px] mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-7 pb-24 lg:pb-10"
+          className="flex-1 w-full max-w-[1320px] mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-7 pb-24 lg:pb-10 overflow-x-clip touch-pan-y"
         >
           <div key={tab} className={tabAnimClass}>
             {tab === 'schedule' && (

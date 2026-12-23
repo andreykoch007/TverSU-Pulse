@@ -227,3 +227,50 @@ export function resolveTaskSubjectPins(pins: PinConfig[], subject: string): PinC
     (p) => p.display !== 'hidden' && p.subjectMatch && subjectMatches(p.subjectMatch, subject),
   );
 }
+
+/**
+ * Checks whether a calendar event matches the currently selected pin filter.
+ */
+export function eventMatchesPin(
+  pins: PinConfig[],
+  eventType: EventType,
+  subject: string,
+  activePin: PinConfig,
+): boolean {
+  const resolved = resolveEventPin(pins, eventType, subject);
+  if (resolved && resolved.id === activePin.id) return true;
+
+  if (activePin.target === 'deadline') {
+    return false;
+  }
+  if (activePin.target === 'custom') {
+    return Boolean(activePin.subjectMatch) && subjectMatches(activePin.subjectMatch, subject);
+  }
+  if (eventType !== activePin.target) return false;
+  if (activePin.subjectMatch) {
+    return subjectMatches(activePin.subjectMatch, subject);
+  }
+  return true;
+}
+
+/**
+ * Checks whether a task deadline matches the currently selected pin filter.
+ */
+export function taskMatchesPin(
+  pins: PinConfig[],
+  subject: string,
+  activePin: PinConfig,
+): boolean {
+  if (activePin.target === 'deadline') {
+    if (activePin.subjectMatch) {
+      return subjectMatches(activePin.subjectMatch, subject);
+    }
+    return true;
+  }
+  if (activePin.target === 'custom') {
+    return Boolean(activePin.subjectMatch) && subjectMatches(activePin.subjectMatch, subject);
+  }
+  const bound = resolveTaskSubjectPins(pins, subject);
+  return bound.some((p) => p.id === activePin.id);
+}
+
