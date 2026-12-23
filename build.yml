@@ -1,0 +1,20 @@
+name: Сборка APK
+on: [push, workflow_dispatch]
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: sudo apt-get update && sudo apt-get install -y aapt apksigner zipalign dalvik-exchange android-sdk-platform-23
+      - name: Ключ подписи из секрета
+        env:
+          KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: echo "$KEY" | base64 -d > android/release.keystore
+      - run: bash build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TvGU-Pulse-apk
+          path: dist/*.apk

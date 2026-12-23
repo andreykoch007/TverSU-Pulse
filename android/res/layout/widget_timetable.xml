@@ -1,0 +1,19 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:background="@drawable/sw_bg">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:background="@drawable/sw_head"
+        android:paddingLeft="12dp" android:paddingTop="9dp" android:paddingBottom="9dp" android:paddingRight="4dp">
+        <ImageView android:id="@+id/logo" android:layout_width="32dp" android:layout_height="32dp" android:background="@drawable/sw_logo"
+            android:src="@drawable/logo_small" android:scaleType="fitCenter" />
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:paddingLeft="10dp">
+            <TextView android:id="@+id/header" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="ТвГУ Пульс • Расписание" android:textColor="#FFFFFF" android:textSize="14sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end" />
+            <TextView android:id="@+id/subtitle" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="#A9B4C9" android:textSize="11sp" android:maxLines="1" android:ellipsize="end" />
+        </LinearLayout>
+        <ImageView android:id="@+id/refresh" android:layout_width="40dp" android:layout_height="40dp" android:padding="10dp"
+            android:src="@drawable/ic_refresh" android:contentDescription="Обновить" />
+    </LinearLayout>
+    <FrameLayout android:layout_width="match_parent" android:layout_height="match_parent">
+        <ListView android:id="@+id/list" android:layout_width="match_parent" android:layout_height="match_parent" android:divider="@null" />
+        <TextView android:id="@+id/empty" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center"
+            android:padding="12dp" android:textColor="#A9B4C9" android:textSize="13sp" />
+    </FrameLayout>
+</LinearLayout>
